@@ -19,11 +19,13 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+from core.apiv1 import apiv1
 
 urlpatterns = [
     path("", include("core.urls")),
     path("admin/", admin.site.urls),
     path("silk/", include("silk.urls", namespace="silk")),
+    path("api/v1/", apiv1.urls),
 ]
 
 if settings.DEBUG:
