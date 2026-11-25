@@ -20,12 +20,18 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 from core.apiv1 import apiv1
+from core.api import api as apijwt
+from core.api_v2 import api_v2        # Contoh Dosen v2 (Pagination, Filter, Throttle)
+from core.api_v3 import apiv3
 
 urlpatterns = [
     path("", include("core.urls")),
     path("admin/", admin.site.urls),
     path("silk/", include("silk.urls", namespace="silk")),
     path("api/v1/", apiv1.urls),
+    path("api/jwt/", apijwt.urls),
+    path("api/v2/", api_v2.urls),
+    path("api/v3/", apiv3.urls),
 ]
 
 if settings.DEBUG:

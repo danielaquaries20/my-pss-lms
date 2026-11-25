@@ -45,3 +45,4 @@ postgres-data/
 .DS_Store
 Thumbs.db
 
+*.pem

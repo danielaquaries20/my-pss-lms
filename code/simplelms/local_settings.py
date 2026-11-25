@@ -7,6 +7,7 @@ ALLOWED_HOSTS = ["*"]
 settings.INSTALLED_APPS += [
     "core",
     "silk",
+    "ninja_simple_jwt"
 ]
 
 MIDDLEWARE = [
