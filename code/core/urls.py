@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from .views import courses_api_view
 
 urlpatterns = [
     path("", views.core, name="core"),
@@ -37,4 +38,5 @@ urlpatterns = [
         views.download_content_file,
         name="download_content_file",
     ),
+    path("courses-api/", courses_api_view, name="courses_api"),
 ]

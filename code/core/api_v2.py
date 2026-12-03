@@ -1,27 +1,17 @@
-# Tambahkan di bagian import atas core/api_v2.py:
-from ninja_simple_jwt.auth.ninja_auth import HttpJwtAuth
 from typing import Any, List, Optional
-from ninja import NinjaAPI, Schema, Query
+from django.shortcuts import get_object_or_404
+from ninja import NinjaAPI, Query, Schema
 from ninja.pagination import PaginationBase, paginate
+from ninja_simple_jwt.auth.ninja_auth import HttpJwtAuth
 from ninja_simple_jwt.auth.views.api import mobile_auth_router
-from .models import User, Course, CourseMember, CourseContent, Comment
-from .throttling import SimpleRateThrottle
+
 from .apiv2_schemas import CourseSchema
-
-# Ubah inisialisasi api_v2 dan apiAuth menjadi:
-api_v2 = NinjaAPI(
-    title="SimpleLMS API v2",
-    version="2.0.0",
-    urls_namespace="apiv2",
-    throttle=SimpleRateThrottle(),
-)
-
-api_v2.add_router("/auth/", mobile_auth_router)
-apiAuth = HttpJwtAuth()
+from .models import Comment, Course, CourseContent, CourseMember, User
+from .throttling import SimpleRateThrottle
 
 
 # ======================
-# Response Schemas
+# Response & Input Schemas
 # ======================
 class UserOut(Schema):
     id: int
@@ -43,7 +33,7 @@ class CourseMemberOut(Schema):
 
     @staticmethod
     def resolve_user_id(obj):
-        return obj.user_id_id  # _id_id karena field FK-nya sudah bernama user_id
+        return obj.user_id_id  # _id_id karena field FK bernama user_id
 
     @staticmethod
     def resolve_course_id(obj):
@@ -56,14 +46,14 @@ class CommentOut(Schema):
     user_id: int
     content_id: int
 
+    @staticmethod
+    def resolve_user_id(obj):
+        return obj.member_id.user_id_id
+
 
 class CommentIn(Schema):
     comment: str
     content_id: int
-
-
-class ErrorOut(Schema):
-    error: str
 
 
 class SuccessOut(Schema):
@@ -95,24 +85,25 @@ class CustomPagination(PaginationBase):
 
 
 # ======================
-# Ninja API instance
+# Ninja API Instance (Tunggal)
 # ======================
 api_v2 = NinjaAPI(
     title="SimpleLMS API v2",
     version="2.0.0",
-    throttle=SimpleRateThrottle(),  # ← aktif
+    urls_namespace="apiv2",
+    throttle=[SimpleRateThrottle()],
 )
 
-# JWT auth router
 api_v2.add_router("/auth/", mobile_auth_router)
-apiAuth = mobile_auth_router.auth
+apiAuth = HttpJwtAuth()
+
 
 # ======================
 # Endpoints
 # ======================
 
 
-# 1️⃣ List users (paginated + optional search)
+# 1. List users (paginated + optional search)
 @api_v2.get("/users", response=List[UserOut])
 @paginate(CustomPagination)
 def list_users(request, search: Optional[str] = None):
@@ -122,68 +113,57 @@ def list_users(request, search: Optional[str] = None):
     return qs
 
 
-# 2️⃣ My Courses (logged in user)
+# 2. My Courses (logged in user)
 @api_v2.get("/mycourses/", response=List[CourseMemberOut], auth=apiAuth)
 @paginate(CustomPagination)
 def my_courses(request):
     user_id = request.user.id
-    # qs = CourseMember.objects.filter(user_id=user_id).select_related("course_id", "user_id")
-    qs = CourseMember.objects.filter(user_id=user_id)
-    return qs
+    return CourseMember.objects.filter(user_id=user_id)
 
 
-# 3️⃣ Enroll course
+# 3. Enroll course
 @api_v2.post("/course/{id}/enroll/", response=CourseMemberOut, auth=apiAuth)
 def enroll_course(request, id: int):
     user = request.user
-    try:
-        course = Course.objects.get(pk=id)
-    except Course.DoesNotExist:
-        return {"error": "Course not found"}
-
-    enrollment, created = CourseMember.objects.get_or_create(
-        user_id=user, course_id=course
-    )
+    course = get_object_or_404(Course, pk=id)
+    enrollment, _ = CourseMember.objects.get_or_create(user_id=user, course_id=course)
     return enrollment
 
 
-# 4️⃣ Post comment
+# 4. Post comment
 @api_v2.post("/comments/", response=SuccessOut, auth=apiAuth)
 def post_comment(request, data: CommentIn):
     user = request.user
     content = CourseContent.objects.filter(pk=data.content_id).first()
     if not content:
-        return {"success": False, "comment_id": None, "error": "Content not found"}
+        return {"success": False, "comment_id": None}
 
-    # Pastikan user ikut course
-    member = CourseMember.objects.filter(user_id=user, course_id=content.course_id)
-    if not member.exists():
-        return {
-            "success": False,
-            "comment_id": None,
-            "error": "Tidak boleh komentar di sini",
-        }
+    member = CourseMember.objects.filter(
+        user_id=user, course_id=content.course_id
+    ).first()
+    if not member:
+        return {"success": False, "comment_id": None}
 
     comment = Comment.objects.create(
-        comment=data.comment, user_id=user, content_id=content
+        comment=data.comment, member_id=member, content_id=content
     )
     return {"success": True, "comment_id": comment.id}
 
 
-# 5️⃣ List comments for a content (paginated)
+# 5. List comments for a content (paginated)
 @api_v2.get("/content/{id}/comments/", response=List[CommentOut])
 @paginate(CustomPagination)
 def list_comments(request, id: int):
-    qs = Comment.objects.filter(content_id=id)
-    return qs
+    return Comment.objects.filter(content_id=id)
 
 
-@api_v2.get("/courses", response=list[CourseSchema])
+# 6. List courses (Pagination + Filtering + Sorting)
+@api_v2.get("/courses", response=List[CourseSchema])
 @paginate(CustomPagination)
 def list_courses(
     request,
-    search: str = Query(None),
-    price: str = Query(None),
+    search: Optional[str] = Query(None),
+    price: Optional[str] = Query(None),
     sort: str = Query("id"),
 ):
     queryset = Course.objects.all()
@@ -192,11 +172,11 @@ def list_courses(
     if search:
         queryset = queryset.filter(name__icontains=search)
 
-    if price:
-        queryset = queryset.filter(price__iexact=price)
+    if price and price.isdigit():
+        queryset = queryset.filter(price=int(price))
 
-    # SORTING (aman)
-    allowed_sort = ["id", "name", "price"]
+    # SORTING (aman dengan whitelist)
+    allowed_sort = ["id", "-id", "name", "-name", "price", "-price"]
     if sort in allowed_sort:
         queryset = queryset.order_by(sort)
 

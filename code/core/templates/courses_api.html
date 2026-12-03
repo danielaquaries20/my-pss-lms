@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Courses - SimpleLMS API v2</title>
+    <style>
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            margin: 30px 40px;
+            color: #111;
+            background-color: #fff;
+        }
+
+        h1 {
+            font-size: 28px;
+            margin-bottom: 18px;
+        }
+
+        .filter-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 16px;
+            align-items: center;
+        }
+
+        .filter-bar input,
+        .filter-bar select,
+        .filter-bar button {
+            padding: 7px 10px;
+            font-size: 14px;
+            border: 1px solid #bbb;
+            border-radius: 3px;
+        }
+
+        .filter-bar input {
+            width: 210px;
+        }
+
+        .filter-bar button {
+            background-color: #f4f4f4;
+            cursor: pointer;
+        }
+
+        .filter-bar button:hover {
+            background-color: #e6e6e6;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 16px;
+            font-size: 14px;
+        }
+
+        th,
+        td {
+            border: 1px solid #ddd;
+            padding: 10px 12px;
+            text-align: left;
+        }
+
+        th {
+            background-color: #f7f7f7;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        td:first-child {
+            width: 50px;
+            text-align: center;
+        }
+
+        td:last-child {
+            width: 130px;
+            white-space: nowrap;
+        }
+
+        .pagination {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+
+        .pagination button {
+            padding: 6px 12px;
+            font-size: 14px;
+            border: 1px solid #bbb;
+            background-color: #f8f8f8;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+
+        .pagination button.active {
+            background-color: #333;
+            color: #fff;
+            border-color: #333;
+            font-weight: bold;
+        }
+
+        .pagination button:hover:not(.active) {
+            background-color: #e6e6e6;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Daftar Courses (API v2)</h1>
+
+    <!-- Kontrol Search, Sorting, dan Limit Per Page -->
+    <div class="filter-bar">
+        <input type="text" id="searchInput" placeholder="Cari nama course...">
+
+        <select id="sortSelect">
+            <option value="id">Sort By: ID</option>
+            <option value="-id">Sort By: ID (Terbaru)</option>
+            <option value="name">Sort By: Nama (A-Z)</option>
+            <option value="-name">Sort By: Nama (Z-A)</option>
+            <option value="price">Sort By: Harga Termurah</option>
+            <option value="-price">Sort By: Harga Termahal</option>
+        </select>
+
+        <select id="limitSelect">
+            <option value="5" selected>5 per page</option>
+            <option value="10">10 per page</option>
+            <option value="20">20 per page</option>
+        </select>
+
+        <button type="button" id="searchBtn">Search</button>
+    </div>
+
+    <!-- Tabel Daftar Courses -->
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Nama Course</th>
+                <th>Deskripsi</th>
+                <th>Harga</th>
+            </tr>
+        </thead>
+        <tbody id="courseTableBody">
+            <tr>
+                <td colspan="4" style="text-align: center;">Memuat data...</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <!-- Navigasi Pagination -->
+    <div class="pagination" id="paginationContainer"></div>
+
+    <script>
+        let currentPage = 1;
+
+        function formatRupiah(angka) {
+            return "Rp " + Number(angka).toLocaleString("en-US");
+        }
+
+        async function loadCourses() {
+            const search = document.getElementById("searchInput").value.trim();
+            const sort = document.getElementById("sortSelect").value;
+            const limit = parseInt(document.getElementById("limitSelect").value, 10);
+            const skip = (currentPage - 1) * limit;
+
+            const params = new URLSearchParams({
+                skip: skip,
+                limit: limit,
+                sort: sort
+            });
+
+            if (search) {
+                params.append("search", search);
+            }
+
+            const tbody = document.getElementById("courseTableBody");
+            const paginationContainer = document.getElementById("paginationContainer");
+
+            try {
+                const response = await fetch(`/api/v2/courses?${params.toString()}`);
+
+                if (response.status === 429) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="4" style="text-align: center; color: #b00020;">
+                                Too many requests (429). Tunggu 1 menit atau sesuaikan rate throttle di core/throttling.py.
+                            </td>
+                        </tr>`;
+                    paginationContainer.innerHTML = "";
+                    return;
+                }
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const data = await response.json();
+                renderTable(data.items || []);
+                renderPagination(data.total || 0, limit);
+            } catch (error) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="4" style="text-align: center; color: #b00020;">
+                            Gagal mengambil data dari API: ${error.message}
+                        </td>
+                    </tr>`;
+                paginationContainer.innerHTML = "";
+            }
+        }
+
+        function renderTable(items) {
+            const tbody = document.getElementById("courseTableBody");
+
+            if (items.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="4" style="text-align: center;">Data course tidak ditemukan.</td>
+                    </tr>`;
+                return;
+            }
+
+            tbody.innerHTML = items.map(course => `
+                <tr>
+                    <td>${course.id}</td>
+                    <td>${course.name}</td>
+                    <td>${course.description}</td>
+                    <td>${formatRupiah(course.price)}</td>
+                </tr>
+            `).join("");
+        }
+
+        function renderPagination(total, limit) {
+            const container = document.getElementById("paginationContainer");
+            const totalPages = Math.ceil(total / limit);
+            container.innerHTML = "";
+
+            if (totalPages <= 1) {
+                return;
+            }
+
+            // Tombol Prev
+            if (currentPage > 1) {
+                const prevBtn = document.createElement("button");
+                prevBtn.textContent = "Prev";
+                prevBtn.onclick = () => {
+                    currentPage--;
+                    loadCourses();
+                };
+                container.appendChild(prevBtn);
+            }
+
+            // Tombol Nomor Halaman (1, 2, dst.)
+            for (let page = 1; page <= totalPages; page++) {
+                const pageBtn = document.createElement("button");
+                pageBtn.textContent = page;
+                if (page === currentPage) {
+                    pageBtn.classList.add("active");
+                }
+                pageBtn.onclick = () => {
+                    currentPage = page;
+                    loadCourses();
+                };
+                container.appendChild(pageBtn);
+            }
+
+            // Tombol Next
+            if (currentPage < totalPages) {
+                const nextBtn = document.createElement("button");
+                nextBtn.textContent = "Next";
+                nextBtn.onclick = () => {
+                    currentPage++;
+                    loadCourses();
+                };
+                container.appendChild(nextBtn);
+            }
+        }
+
+        // Event Listeners
+        document.getElementById("searchBtn").addEventListener("click", () => {
+            currentPage = 1;
+            loadCourses();
+        });
+
+        document.getElementById("searchInput").addEventListener("keypress", (e) => {
+            if (e.key === "Enter") {
+                currentPage = 1;
+                loadCourses();
+            }
+        });
+
+        document.getElementById("sortSelect").addEventListener("change", () => {
+            currentPage = 1;
+            loadCourses();
+        });
+
+        document.getElementById("limitSelect").addEventListener("change", () => {
+            currentPage = 1;
+            loadCourses();
+        });
+
+        // Muat data pertama kali saat halaman dibuka
+        document.addEventListener("DOMContentLoaded", loadCourses);
+    </script>
+
+</body>
+
+</html>

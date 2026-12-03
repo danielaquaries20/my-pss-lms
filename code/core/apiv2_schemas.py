@@ -16,7 +16,7 @@ class CourseSchema(Schema):
     name: str
     description: str
     price: int
-    image: str | None = None  # ninja otomatis convert ke URL
+    image: str | None = None 
     teacher: TeacherSchema
     created_at: datetime
     updated_at: datetime
@@ -25,7 +25,6 @@ class CourseSchema(Schema):
         from_orm = True
 
 
-# Tambahan skema input untuk endpoint POST/PUT courses di api_v3.py
 class CourseIn(Schema):
     name: str
     description: str
