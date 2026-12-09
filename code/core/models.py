@@ -2,28 +2,33 @@ from django.db import models
 from django.contrib.auth.models import User
 import os
 import re
+from django.core.exceptions import ValidationError
 
 
 class Course(models.Model):
-    name = models.CharField("nama matkul", max_length=100)
-    description = models.TextField("deskripsi", default="-")
+    name = models.CharField("nama kursus", max_length=255)
+    description = models.TextField("deskripsi", blank=True, default="")
     price = models.IntegerField("harga", default=10000)
-    image = models.ImageField("gambar", null=True, blank=True)
+    image = models.ImageField("gambar", upload_to="course", blank=True, null=True)
     teacher = models.ForeignKey(
         User, verbose_name="pengajar", on_delete=models.RESTRICT
     )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    max_students = models.IntegerField("kapasitas maksimal", null=True, blank=True)
+    created_at = models.DateTimeField("dibuat pada", auto_now_add=True)
+    updated_at = models.DateTimeField("diperbarui pada", auto_now=True)
 
     class Meta:
         verbose_name = "Mata Kuliah"
-        verbose_name_plural = "Mata Kuliah"
+        verbose_name_plural = "Data Mata Kuliah"
 
     def __str__(self) -> str:
-        return f"{self.name} : {self.price}"
+        return self.name + ":" + str(self.price)
 
 
-ROLE_OPTIONS = [("std", "Siswa"), ("ast", "Asisten")]
+ROLE_OPTIONS = [
+    ("std", "Siswa"),
+    ("ast", "Asisten"),
+]
 
 
 class CourseMember(models.Model):
@@ -40,7 +45,7 @@ class CourseMember(models.Model):
         verbose_name_plural = "Subscriber Matkul"
 
     def __str__(self) -> str:
-        return f"{self.course_id} {self.user_id}"
+        return f"{self.course_id} : {self.user_id}"
 
 
 class CourseContent(models.Model):
@@ -62,7 +67,7 @@ class CourseContent(models.Model):
         verbose_name_plural = "Konten Matkul"
 
     def __str__(self) -> str:
-        return f"[{self.course_id}] {self.name}"
+        return "[" + str(self.course_id) + "] " + self.name
 
     @property
     def file_extension(self):
@@ -82,6 +87,31 @@ class CourseContent(models.Model):
         if match:
             return f"https://www.youtube-nocookie.com/embed/{match.group(1)}"
         return self.video_url
+
+
+class Enrollment(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE)
+    student = models.ForeignKey(User, on_delete=models.CASCADE)
+    status = models.CharField(max_length=20, default="pending")
+    enrolled_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("course", "student")
+
+    def clean(self):
+        if self.course and self.course.max_students is not None:
+            qs = Enrollment.objects.filter(course=self.course)
+            if self.pk:
+                qs = qs.exclude(pk=self.pk)
+            if qs.count() >= self.course.max_students:
+                raise ValidationError("Kursus sudah penuh.")
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"{self.student.username} - {self.course.name} ({self.status})"
 
 
 class Comment(models.Model):
